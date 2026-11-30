@@ -11,7 +11,7 @@ export function ThemeToggle() {
   const pick = (t: Theme) => {
     setTheme(t);
     document.documentElement.dataset.theme = t;
-    try { localStorage.setItem("glowleaf-theme", t); } catch {}
+    try { localStorage.setItem("glowleaf-theme-v2", t); } catch {}
   };
   return (
     <div className="theme-toggle" role="group" aria-label="Theme">

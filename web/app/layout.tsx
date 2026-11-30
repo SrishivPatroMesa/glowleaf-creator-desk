@@ -12,7 +12,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="en" data-theme="light" className={`${display.variable} ${body.variable}`} suppressHydrationWarning>
       <head>
         {/* Light by default; dark only if the person picked it */}
-        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("glowleaf-theme")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}` }} />
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("glowleaf-theme-v2")==="dark")document.documentElement.dataset.theme="dark"}catch(e){}` }} />
       </head>
       <body>{children}</body>
     </html>

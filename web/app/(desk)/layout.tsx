@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useBatches } from "@/components/useDesk";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { IcGrid, IcSliders, IcUpload, IcUsers, Logo } from "@/components/Icons";
 
 const COLORS: Record<string, string> = { CONFIRMED: "#34D399", ESCALATED: "#FBBF24", DECLINED: "#FB7190", NO_RESPONSE: "#94A3B8", LIVE: "#60A5FA" };
@@ -23,7 +24,7 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
         <nav aria-label="Main">
           {nav.map((n) => <Link key={n.label} className={`navlink ${n.on ? "active" : ""}`} href={n.href}>{n.icon}{n.label}</Link>)}
         </nav>
-        <div className="camps">
+        <div className="camps" style={{ flex: 1 }}>
           <h4>Recent campaigns</h4>
           {batches.length === 0 && <p style={{ fontSize: 13, padding: "0 10px", color: "#7F93C9" }}>None yet.</p>}
           {batches.map((b) => {
@@ -40,7 +41,8 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
             );
           })}
         </div>
-        <div className="foot"><span className="dot" />Desk running, checks every minute</div>
+        <ThemeToggle />
+        <div className="foot" style={{ marginTop: 0 }}><span className="dot" />Desk running, checks every minute</div>
       </aside>
       <main className="main">{children}</main>
     </div>

@@ -15,8 +15,7 @@
   --r-xl: 18px; --r-lg: 14px; --r: 10px; --r-sm: 7px;
   color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
+:root[data-theme="dark"] {
     --page: #060B1A; --panel: #0C1428; --panel-2: #0F1931;
     --ink: #E8EEFC; --ink-2: #B4C0DD; --ink-3: #7B88A8;
     --line: #1B2747; --line-2: #141F3A;
@@ -29,7 +28,6 @@
     --shadow: 0 1px 2px rgba(0,0,0,.3);
     color-scheme: dark;
   }
-}
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body { background: var(--page); color: var(--ink); font-family: var(--font-body), system-ui, sans-serif; font-size: 14.5px; line-height: 1.5; -webkit-font-smoothing: antialiased; }
@@ -338,3 +336,8 @@ table.tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
 @media (max-width: 900px) { .cols { grid-template-columns: 1fr; } .issues li { grid-template-columns: 1fr; } }
 .ref td, .ref th { padding: 8px 14px; font-size: 13px; }
 .toast { position: fixed; bottom: 22px; left: 50%; transform: translateX(-50%); background: var(--ink); color: var(--panel); padding: 10px 16px; border-radius: 10px; font-size: 13.5px; font-weight: 600; z-index: 60; animation: slidein .2s ease-out; }
+
+.theme-toggle { display: flex; background: rgba(255,255,255,.06); border-radius: 9px; padding: 3px; gap: 2px; margin: 0 2px; }
+.theme-toggle button { flex: 1; border: 0; background: transparent; color: #9FB1E0; font-size: 12.5px; font-weight: 600; padding: 6px 8px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.theme-toggle button svg { width: 14px; height: 14px; }
+.theme-toggle button.on { background: rgba(255,255,255,.14); color: #fff; }

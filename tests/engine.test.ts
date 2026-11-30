@@ -1,0 +1,33 @@
+import { decide, timer, type Extraction, type InvView } from "../supabase/functions/_shared/engine.ts";
+const fees = { standard: 10000, max: 14000 };
+const base: InvView = { state: "awaiting_reply", offered_fee: 10000, counter_used: false, clarify_used: false };
+const X = (p: Partial<Extraction>): Extraction => ({ intent: "unclear", fee: null, commits_at_fee: false, asks_exclusivity: false, asks_ad_usage: false, other_terms: [], summary: "", ...p });
+let pass = 0, fail = 0;
+function t(name: string, got: any, exp: Record<string, any>) {
+  const bad = Object.entries(exp).filter(([k, v]) => JSON.stringify(got[k]) !== JSON.stringify(v));
+  if (bad.length) { fail++; console.log("FAIL", name, bad.map(([k,v]) => `${k}: got ${JSON.stringify(got[k])} want ${JSON.stringify(v)}`)); } else pass++;
+}
+t("yes to standard", decide(base, fees, X({ intent: "accept" })), { outcome: "CONFIRMED", agreed_fee: 10000, emails: ["confirm"] });
+t("commit at 12k", decide(base, fees, X({ intent: "accept", fee: 12000, commits_at_fee: true })), { outcome: "CONFIRMED", agreed_fee: 12000 });
+t("ask 12k", decide(base, fees, X({ intent: "counter", fee: 12000 })), { next: "awaiting_confirm", offered_fee: 12000, outcome: undefined });
+t("ask 14k exactly max", decide(base, fees, X({ intent: "counter", fee: 14000 })), { next: "awaiting_confirm", offered_fee: 14000 });
+t("ask 20k -> counter max", decide(base, fees, X({ intent: "counter", fee: 20000 })), { next: "countered", offered_fee: 14000, emails: ["counter"] });
+const afterCounter: InvView = { state: "countered", offered_fee: 14000, counter_used: true, clarify_used: false };
+t("ok to max", decide(afterCounter, fees, X({ intent: "accept" })), { outcome: "CONFIRMED", agreed_fee: 14000 });
+t("still 18k -> decline", decide(afterCounter, fees, X({ intent: "counter", fee: 18000 })), { outcome: "DECLINED", emails: ["decline"] });
+t("commit above max after counter -> decline", decide(afterCounter, fees, X({ intent: "accept", fee: 16000, commits_at_fee: true })), { outcome: "DECLINED" });
+t("commit above max first -> counter", decide(base, fees, X({ intent: "accept", fee: 16000, commits_at_fee: true })), { next: "countered", offered_fee: 14000 });
+t("exclusivity", decide(base, fees, X({ intent: "accept", asks_exclusivity: true })), { outcome: "ESCALATED", emails: ["escalation","holding"] });
+t("ad usage + fee", decide(base, fees, X({ intent: "counter", fee: 12000, asks_ad_usage: true })), { outcome: "ESCALATED", asked_fee: 12000 });
+t("opt out beats everything", decide(base, fees, X({ intent: "opt_out", asks_exclusivity: true })), { outcome: "DECLINED", suppress: true, emails: [] });
+t("unclear -> clarify", decide(base, fees, X({})), { next: "clarifying", emails: ["clarify"], set_clarify_used: true });
+t("unclear twice -> no", decide({ ...base, state: "clarifying", clarify_used: true }, fees, X({})), { outcome: "DECLINED", emails: [] });
+t("decline", decide(base, fees, X({ intent: "decline" })), { outcome: "DECLINED", emails: [] });
+t("closed ignores", decide({ ...base, state: "confirmed" }, fees, X({ intent: "accept" })), { ignore: true });
+t("yes after agree", decide({ state: "awaiting_confirm", offered_fee: 12000, counter_used: false, clarify_used: false }, fees, X({ intent: "accept" })), { outcome: "CONFIRMED", agreed_fee: 12000 });
+const now = new Date("2026-12-01T12:00:00Z");
+const ago = (m: number) => new Date(now.getTime() - m * 60000).toISOString();
+t("timer wait", timer({ state: "awaiting_reply", reminder_sent: false, ever_replied: false, waiting_since: ago(100), suppressed: false }, now, 1440, 1440), { type: "none" });
+t("timer remind", timer({ state: "awaiting_reply", reminder_sent: false, ever_replied: false, waiting_since: ago(1440), suppressed: false }, now, 1440, 1440), { type: "remind" });
+t("timer close", timer({ state: "reminded", reminder_sent: true, ever_replied: false, waiting_since: ago(1500), suppressed: false }, now, 1440, 1440), { type: "close" });
+console.log(`${pass} passed, ${fail} failed`); if (fail) process.exit(1);

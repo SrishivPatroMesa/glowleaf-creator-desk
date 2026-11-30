@@ -1,6 +1,10 @@
 // Validates the uploaded roster. If ANY error is found, nothing is sent to creators.
 
-export interface CreatorRow { creator_id: string; name: string; email: string; niche: string; standard_fee: number; max_fee: number }
+export interface CreatorRow {
+  creator_id: string; name: string; email: string; niche: string; standard_fee: number; max_fee: number;
+  // optional profile columns
+  instagram_handle?: string | null; followers?: number | null; engagement_rate?: number | null; avg_views?: number | null; city?: string | null;
+}
 export interface InviteRow { invite_id: string; creator_id: string; campaign: string; deliverables: string; post_deadline: string | null; manager_email: string }
 export interface ValidationIssue { where: string; problem: string }
 export interface ValidationResult {
@@ -24,6 +28,24 @@ function num(v: unknown): number | null {
   if (!s) return null;
   const n = Number(s);
   return Number.isFinite(n) ? n : null;
+}
+
+// "64K", "3.1L", "1.2M", "64,000" -> number; "" -> null; junk -> NaN
+function count(v: unknown): number | null {
+  if (typeof v === "number" && Number.isFinite(v)) return Math.round(v);
+  const t = str(v).replace(/,/g, "").toLowerCase();
+  if (!t) return null;
+  const m = t.match(/^(\d+(?:\.\d+)?)\s*(k|l|lakh|m|mn)?$/);
+  if (!m) return NaN;
+  const mult = { k: 1e3, l: 1e5, lakh: 1e5, m: 1e6, mn: 1e6 }[m[2] as "k"] ?? 1;
+  return Math.round(parseFloat(m[1]) * mult);
+}
+// "2.6%", "2.6", or 0.026 -> percent number
+function percent(v: unknown): number | null {
+  if (v === "" || v == null) return null;
+  const n = typeof v === "number" ? v : Number(str(v).replace("%", ""));
+  if (!Number.isFinite(n)) return NaN;
+  return n > 0 && n < 1 && !str(v).includes("%") ? Math.round(n * 10000) / 100 : Math.round(n * 100) / 100;
 }
 
 // Excel serial dates, JS Dates, or ISO-ish strings -> YYYY-MM-DD
@@ -76,6 +98,9 @@ export function validateRoster(sheets: Record<string, Record<string, unknown>[]>
     const c: CreatorRow = {
       creator_id: id, name: str(r.name), email: str(r.email).toLowerCase(), niche: str(r.niche),
       standard_fee: num(r.standard_fee) ?? NaN, max_fee: num(r.max_fee) ?? NaN,
+      instagram_handle: str(r.instagram_handle ?? r.handle ?? r.instagram).replace(/^@/, "") || null,
+      followers: count(r.followers), engagement_rate: percent(r.engagement_rate ?? r.er), avg_views: count(r.avg_views),
+      city: str(r.city ?? r.location) || null,
     };
     if (!id) issues.push({ where: at, problem: "creator_id is empty" });
     else if (seenC.has(id)) issues.push({ where: at, problem: `Duplicate creator_id ${id}` });
@@ -88,6 +113,10 @@ export function validateRoster(sheets: Record<string, Record<string, unknown>[]>
     if (!(c.max_fee > 0)) issues.push({ where: label, problem: "max_fee is missing or not a positive number" });
     if (c.standard_fee > 0 && c.max_fee > 0 && c.max_fee < c.standard_fee)
       issues.push({ where: label, problem: `max_fee (${c.max_fee}) is lower than standard_fee (${c.standard_fee})` });
+    if (Number.isNaN(c.followers)) issues.push({ where: label, problem: `followers "${str(r.followers)}" is not a number (use 64000, 64K or 3.1L)` });
+    if (Number.isNaN(c.avg_views)) issues.push({ where: label, problem: `avg_views "${str(r.avg_views)}" is not a number` });
+    if (Number.isNaN(c.engagement_rate) || (c.engagement_rate != null && (c.engagement_rate < 0 || c.engagement_rate > 100)))
+      issues.push({ where: label, problem: `engagement_rate "${str(r.engagement_rate ?? r.er)}" is not a percentage` });
     creators.push(c);
   });
   if (cName && cRows.length === 0) issues.push({ where: `Sheet "${cName}"`, problem: "No creators listed" });

@@ -1,7 +1,7 @@
 export type Outcome = "CONFIRMED" | "DECLINED" | "NO_RESPONSE" | "ESCALATED";
 export type State = "queued" | "awaiting_reply" | "reminded" | "clarifying" | "countered" | "awaiting_confirm" | "confirmed" | "declined" | "no_response" | "escalated";
-export interface Batch { id: string; filename: string; status: "rejected" | "running" | "complete"; errors: { where: string; problem: string }[]; manager_emails: string[]; created_at: string; completed_at: string | null; summary_sent_at: string | null }
-export interface Creator { batch_id: string; creator_id: string; name: string; email: string; niche: string; standard_fee: number; max_fee: number }
+export interface Batch { id: string; filename: string; is_sample?: boolean; status: "rejected" | "running" | "complete"; errors: { where: string; problem: string }[]; manager_emails: string[]; created_at: string; completed_at: string | null; summary_sent_at: string | null }
+export interface Creator { batch_id: string; creator_id: string; name: string; email: string; niche: string; standard_fee: number; max_fee: number; instagram_handle?: string | null; followers?: number | null; engagement_rate?: number | null; avg_views?: number | null; city?: string | null }
 export interface Invitation {
   id: string; batch_id: string; invite_id: string; creator_id: string; campaign: string; deliverables: string; post_deadline: string | null;
   manager_email: string; state: State; outcome: Outcome | null; outcome_reason: string | null; offered_fee: number | null; agreed_fee: number | null;

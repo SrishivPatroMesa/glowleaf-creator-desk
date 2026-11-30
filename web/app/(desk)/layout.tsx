@@ -3,7 +3,9 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useBatches } from "@/components/useDesk";
 import { ThemeToggle } from "@/components/ThemeToggle";
-import { IcGrid, IcSliders, IcUpload, IcUsers, Logo } from "@/components/Icons";
+import { IcGrid, IcSearch, IcSliders, IcUpload, Logo } from "@/components/Icons";
+
+const IcChart = () => <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true"><path d="M4 20V4M4 20h16" /><path d="M8 16v-4M12 16V8M16 16v-6M20 16v-9" /></svg>;
 
 const COLORS: Record<string, string> = { CONFIRMED: "#34D399", ESCALATED: "#FBBF24", DECLINED: "#FB7190", NO_RESPONSE: "#94A3B8", LIVE: "#60A5FA" };
 
@@ -13,7 +15,8 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
   const latest = batches.find((b) => b.status !== "rejected");
   const nav = [
     { href: latest ? `/campaigns/${latest.id}` : "/", label: "Campaigns", icon: <IcGrid />, on: path === "/" || path.startsWith("/campaigns") },
-    { href: "/creators", label: "Creators", icon: <IcUsers />, on: path === "/creators" },
+    { href: "/creators", label: "Find creators", icon: <IcSearch />, on: path === "/creators" },
+    { href: "/reports", label: "Reports", icon: <IcChart />, on: path.startsWith("/reports") },
     { href: "/upload", label: "Upload list", icon: <IcUpload />, on: path === "/upload" },
     { href: "/settings", label: "Timing and email", icon: <IcSliders />, on: path === "/settings" },
   ];
@@ -22,7 +25,16 @@ export default function DeskLayout({ children }: { children: React.ReactNode }) 
       <aside className="side">
         <Link href="/" className="brand"><Logo /><div><b>Creator Desk</b><small>Glowleaf Skincare</small></div></Link>
         <nav aria-label="Main">
-          {nav.map((n) => <Link key={n.label} className={`navlink ${n.on ? "active" : ""}`} href={n.href}>{n.icon}{n.label}</Link>)}
+          {nav.map((n) => (
+            <div key={n.label}>
+              <Link className={`navlink ${n.on ? "active" : ""}`} href={n.href}>{n.icon}{n.label}</Link>
+              {n.label === "Reports" && n.on && (
+                <div className="subnav">
+                  {[["Overview", "/reports"], ["Campaigns", "/reports/campaigns"], ["Creators", "/reports/creators"], ["Cohorts", "/reports/cohorts"]].map(([l, h]) => <Link key={h} href={h} className={path === h ? "on" : ""}>{l}</Link>)}
+                </div>
+              )}
+            </div>
+          ))}
         </nav>
         <div className="camps" style={{ flex: 1 }}>
           <h4>Recent campaigns</h4>

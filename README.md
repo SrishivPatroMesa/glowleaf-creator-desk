@@ -4,6 +4,10 @@ Upload a campaign's creator list once. The desk invites every creator, negotiate
 
 ![Dashboard](docs/dashboard.png)
 
+![Reports](docs/reports.png)
+
+![Find creators](docs/find-creators.png)
+
 ## How it decides
 
 | Creator says | Desk does |

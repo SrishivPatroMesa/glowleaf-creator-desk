@@ -8,7 +8,7 @@ export const db: SupabaseClient = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
   { auth: { persistSession: false } },
 );
-export const APP_URL = Deno.env.get("APP_URL") ?? "https://glowleaf-creator-desk.vercel.app";
+export const APP_URL = Deno.env.get("APP_URL") ?? "https://glowleaf-creator-desk-two.vercel.app";
 
 export const cors = {
   "Access-Control-Allow-Origin": "*",

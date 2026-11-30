@@ -6,18 +6,16 @@ export const SUPABASE_URL = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://yza
 const ANON = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
 
 export function sb(): SupabaseClient {
-  if (!client) client = createClient(SUPABASE_URL, ANON);
+  if (!client) client = createClient(SUPABASE_URL, ANON, { auth: { persistSession: false, autoRefreshToken: false } });
   return client;
 }
 export const configured = () => Boolean(ANON);
 
 export async function callDesk(route: "upload" | "inbound", body: FormData | object) {
-  const { data } = await sb().auth.getSession();
-  const token = data.session?.access_token;
   const isForm = body instanceof FormData;
   const res = await fetch(`${SUPABASE_URL}/functions/v1/desk/${route}`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${token}`, apikey: ANON, ...(isForm ? {} : { "content-type": "application/json" }) },
+    headers: { Authorization: `Bearer ${ANON}`, apikey: ANON, ...(isForm ? {} : { "content-type": "application/json" }) },
     body: isForm ? body : JSON.stringify(body),
   });
   const json = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));

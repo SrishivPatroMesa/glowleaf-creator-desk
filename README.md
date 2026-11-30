@@ -42,7 +42,7 @@ Live: https://glowleaf-creator-desk-two.vercel.app
 
 1. **Supabase** (project `yzawdjdltyfqfmochsks`, already provisioned). Edge Function secrets:
    `ANTHROPIC_API_KEY` (optional; keyword rules are used without it), `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `APP_URL` (your Vercel URL).
-   Auth → URL configuration: set Site URL to the Vercel URL.
+   The dashboard is open access (no login): anyone with the link can view, upload and reply as a creator.
 2. **Vercel**: import this repo, root directory `web`, env vars `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 3. **Resend test mode**: in the dashboard, Timing and email → mode "Send through Resend", from `onboarding@resend.dev`, and "Deliver every email to" your own address.
 4. **Real replies** (later): verify a domain in Resend, enable inbound on a subdomain, point the `email.received` webhook at `https://yzawdjdltyfqfmochsks.supabase.co/functions/v1/desk/inbound`, and set the inbound domain in settings. Until then, use "Reply as creator" in any invitation's thread.

@@ -1,15 +1,15 @@
 // Glowleaf Creator Desk API: POST /desk/upload | /desk/inbound | /desk/tick
+// Access: upload and the creator simulator are open (dashboard has no login); real inbound webhooks are svix-verified; tick needs the cron secret.
 import * as XLSX from "npm:xlsx@0.18.5";
-import { db, cors, json, send, startBatch, event, requireUser, handleReply, runTimers, isInternal } from "../_shared/core.ts";
+import { db, cors, json, send, startBatch, event, requireUser, handleReply, runTimers } from "../_shared/core.ts";
 import { validateRoster } from "../_shared/validate.ts";
 import { validationEmail } from "../_shared/templates.ts";
 
-// POST multipart/form-data { file } from a signed-in manager.
+// POST multipart/form-data { file } from the dashboard (open access, no login).
 // Validates the whole roster first; any problem -> manager is told, nobody is emailed.
 
 async function upload(req: Request): Promise<Response> {
-  const user = await requireUser(req);
-  if (!user) return json({ error: "Sign in required" }, 401);
+  const user = await requireUser(req); // optional: dashboard has no login
 
   const form = await req.formData().catch(() => null);
   const file = form?.get("file");
@@ -30,17 +30,17 @@ async function upload(req: Request): Promise<Response> {
     const all = v ? v.issues : issues;
     const managers = v?.managerEmails ?? [];
     const { data: batch } = await db.from("batches").insert({
-      filename, status: "rejected", errors: all, manager_emails: managers, created_by: user.id,
+      filename, status: "rejected", errors: all, manager_emails: managers, created_by: user?.id ?? null,
     }).select("id").single();
     const m = validationEmail(filename, all);
-    const recipients = managers.length ? managers : (user.email ? [user.email] : []);
+    const recipients = managers.length ? managers : (user?.email ? [user.email] : []);
     for (const to of recipients) await send({ batch_id: batch!.id, kind: "validation_error", to, ...m, toCreator: false });
     await event(batch!.id, null, "rejected", { issues: all.length, notified: recipients });
     return json({ ok: false, batch_id: batch!.id, issues: all, notified: recipients });
   }
 
   const { data: batch, error } = await db.from("batches").insert({
-    filename, status: "running", manager_emails: v.managerEmails, created_by: user.id,
+    filename, status: "running", manager_emails: v.managerEmails, created_by: user?.id ?? null,
   }).select("id").single();
   if (error) return json({ error: error.message }, 500);
   const bid = batch!.id;
@@ -60,7 +60,7 @@ async function upload(req: Request): Promise<Response> {
 
 // Receives creator replies.
 //  (a) Resend inbound webhook (email.received), signature-verified with RESEND_WEBHOOK_SECRET
-//  (b) Dashboard "creator simulator" for demos: { simulate: true, invitation_id, text } with a signed-in user
+//  (b) Dashboard "creator simulator" for demos: { simulate: true, invitation_id, text }
 
 async function verifySvix(req: Request, raw: string, secret: string) {
   const id = req.headers.get("svix-id"), ts = req.headers.get("svix-timestamp"), sig = req.headers.get("svix-signature");
@@ -81,8 +81,6 @@ async function inbound(req: Request): Promise<Response> {
 
   // (b) simulator
   if (body.simulate) {
-    const user = await requireUser(req);
-    if (!user && !(await isInternal(req))) return json({ error: "Sign in required" }, 401);
     const { data: inv } = await db.from("invitations").select("id, invite_id, creator_id, batch_id").eq("id", body.invitation_id).single();
     if (!inv) return json({ error: "Unknown invitation" }, 404);
     const { data: cr } = await db.from("batch_creators").select("email").eq("batch_id", inv.batch_id).eq("creator_id", inv.creator_id).single();

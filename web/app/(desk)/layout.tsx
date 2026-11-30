@@ -1,29 +1,13 @@
 "use client";
-import { useEffect, useState } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
-import { sb } from "@/lib/supabase";
+import { usePathname } from "next/navigation";
 import { Leaf } from "@/components/Leaf";
 import { useBatches } from "@/components/useDesk";
 
 const COLORS: Record<string, string> = { CONFIRMED: "var(--ok)", ESCALATED: "var(--esc)", DECLINED: "var(--no)", NO_RESPONSE: "var(--quiet)", LIVE: "var(--live)" };
 
 export default function DeskLayout({ children }: { children: React.ReactNode }) {
-  const r = useRouter(); const path = usePathname();
-  const [email, setEmail] = useState<string | null>(null);
-  const [ready, setReady] = useState(false);
-  useEffect(() => {
-    sb().auth.getSession().then(({ data }) => {
-      if (!data.session) r.replace("/login"); else { setEmail(data.session.user.email ?? ""); setReady(true); }
-    });
-    const { data: sub } = sb().auth.onAuthStateChange((_e, s) => { if (!s) r.replace("/login"); });
-    return () => sub.subscription.unsubscribe();
-  }, [r]);
-  if (!ready) return null;
-  return <Shell email={email} path={path}>{children}</Shell>;
-}
-
-function Shell({ email, path, children }: { email: string | null; path: string; children: React.ReactNode }) {
+  const path = usePathname();
   const { batches, invs } = useBatches();
   return (
     <div className="shell">
@@ -50,7 +34,7 @@ function Shell({ email, path, children }: { email: string | null; path: string; 
             );
           })}
         </div>
-        <div className="foot">{email}<br /><button onClick={() => sb().auth.signOut()}>Sign out</button></div>
+        <div className="foot">Glowleaf partnerships</div>
       </aside>
       <main className="main">{children}</main>
     </div>

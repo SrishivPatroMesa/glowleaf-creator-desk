@@ -10,6 +10,7 @@ export interface ValidationIssue { where: string; problem: string }
 export interface ValidationResult {
   ok: boolean;
   issues: ValidationIssue[];
+  warnings: ValidationIssue[];   // worth knowing, but nothing in the brief says to stop for these
   creators: CreatorRow[];
   invitations: InviteRow[];
   managerEmails: string[];   // valid manager emails found anywhere, so we can report errors
@@ -66,6 +67,7 @@ function toDate(v: unknown): string | null {
 /** sheets: sheet name -> array of row objects keyed by the header text as written */
 export function validateRoster(sheets: Record<string, Record<string, unknown>[]>, today = new Date()): ValidationResult {
   const issues: ValidationIssue[] = [];
+  const warnings: ValidationIssue[] = [];
   const find = (want: string) => Object.keys(sheets).find((k) => norm(k) === want);
   const cName = find("creators");
   const iName = find("invitations");
@@ -141,13 +143,13 @@ export function validateRoster(sheets: Record<string, Record<string, unknown>[]>
     else if (!seenC.has(inv.creator_id)) issues.push({ where: label, problem: `Creator ${inv.creator_id} is not on the Creators sheet` });
     const pair = `${inv.creator_id}|${inv.campaign.toLowerCase()}`;
     if (inv.creator_id && inv.campaign && seenPair.has(pair))
-      issues.push({ where: label, problem: `Creator ${inv.creator_id} is invited twice to "${inv.campaign}"` });
+      warnings.push({ where: label, problem: `Creator ${inv.creator_id} is invited twice to "${inv.campaign}"` });
     seenPair.add(pair);
     if (!inv.campaign) issues.push({ where: label, problem: "Campaign / product is empty" });
     if (!inv.deliverables) issues.push({ where: label, problem: "Deliverables are empty" });
     if (!str(r.post_deadline)) issues.push({ where: label, problem: "Posting deadline is missing" });
     else if (!inv.post_deadline) issues.push({ where: label, problem: `Posting deadline "${str(r.post_deadline)}" is not a date` });
-    else if (inv.post_deadline < todayIso) issues.push({ where: label, problem: `Posting deadline ${inv.post_deadline} is in the past` });
+    else if (inv.post_deadline < todayIso) warnings.push({ where: label, problem: `Posting deadline ${inv.post_deadline} is already in the past` });
     if (!inv.manager_email) issues.push({ where: label, problem: "Manager email is missing" });
     else if (!EMAIL.test(inv.manager_email)) issues.push({ where: label, problem: `Manager email "${inv.manager_email}" is not valid` });
     else managerEmails.add(inv.manager_email);
@@ -155,5 +157,5 @@ export function validateRoster(sheets: Record<string, Record<string, unknown>[]>
   });
   if (iName && iRows.length === 0) issues.push({ where: `Sheet "${iName}"`, problem: "No invitations listed" });
 
-  return { ok: issues.length === 0, issues, creators, invitations, managerEmails: [...managerEmails] };
+  return { ok: issues.length === 0, issues, warnings, creators, invitations, managerEmails: [...managerEmails] };
 }

@@ -36,7 +36,7 @@ async function upload(req: Request): Promise<Response> {
     const recipients = managers.length ? managers : (user?.email ? [user.email] : []);
     for (const to of recipients) await send({ batch_id: batch!.id, kind: "validation_error", to, ...m, toCreator: false });
     await event(batch!.id, null, "rejected", { issues: all.length, notified: recipients });
-    return json({ ok: false, batch_id: batch!.id, issues: all, notified: recipients });
+    return json({ ok: false, batch_id: batch!.id, status: "rejected", issues: all, warnings: v?.warnings ?? [], notified: recipients, emails_to_creators: 0 });
   }
 
   const { data: batch, error } = await db.from("batches").insert({
@@ -55,7 +55,8 @@ async function upload(req: Request): Promise<Response> {
   await event(bid, null, "uploaded", { invitations: v.invitations.length, creators: used.size });
 
   await startBatch(bid);
-  return json({ ok: true, batch_id: bid, invitations: v.invitations.length });
+  const { data: invs } = await db.from("invitations").select("invite_id, state, outcome, offered_fee").eq("batch_id", bid).order("invite_id");
+  return json({ ok: true, batch_id: bid, status: "running", invitations: v.invitations.length, warnings: v.warnings, invites: invs ?? [] });
 }
 
 // Receives creator replies.

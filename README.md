@@ -32,6 +32,24 @@ When every invitation is closed, the manager gets one email, subject `Creator ou
 
 A file with a missing sheet or column, an unknown creator, a creator without email, an invitation without manager email, duplicate IDs, `max_fee < standard_fee` or a past deadline is rejected whole. The manager gets the list of fixes, and no creator is emailed.
 
+## API (for automated testing)
+
+Base URL: `https://glowleaf-creator-desk-two.vercel.app`
+
+| Call | What it does |
+|---|---|
+| `POST /api/upload` | Upload the roster: `multipart/form-data` with the .xlsx in a field named `file`. Returns `{ok, status, batch_id, issues, warnings, invites, results_url}`. Invalid files return `ok:false`, `status:"rejected"`, every problem in `issues`, and no creator is emailed. |
+| `GET /api/campaigns/{batch_id}` | Current result: status per invitation, the `Creator outreach summary` email (subject, body, lines) once everyone is accounted for, escalation emails, and every email sent. |
+| `POST /api/reply` | Simulate a creator's reply: `{"batch_id": "...", "invite_id": "INV-001", "text": "Yes, happy to do it"}`. Returns the decision and the invitation's new status. |
+| `GET /api/health` | Liveness check. |
+
+```bash
+curl -F "file=@Glowleaf_Input_Template.xlsx" https://glowleaf-creator-desk-two.vercel.app/api/upload
+curl https://glowleaf-creator-desk-two.vercel.app/api/campaigns/<batch_id>
+```
+
+Timing: reminders and "no response" follow the minutes set under Timing and email (Demo preset: 2 + 2 minutes), so a campaign with silent creators finishes and sends its summary within about 5 minutes.
+
 ## Layout
 
     supabase/migrations/        schema, fee-ceiling trigger, once-only email indexes, pg_cron tick

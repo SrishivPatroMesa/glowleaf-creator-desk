@@ -38,7 +38,7 @@ A file with a missing sheet or column, an unknown creator, a creator without ema
 
 ## Setup
 
-Live: https://glowleaf-creator-desk.vercel.app
+Live: https://glowleaf-creator-desk-two.vercel.app
 
 1. **Supabase** (project `yzawdjdltyfqfmochsks`, already provisioned). Edge Function secrets:
    `ANTHROPIC_API_KEY` (optional; keyword rules are used without it), `RESEND_API_KEY`, `RESEND_WEBHOOK_SECRET`, `APP_URL` (your Vercel URL).

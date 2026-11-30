@@ -6,12 +6,13 @@ import type { Batch, Creator, Ev, Invitation, Message, Settings } from "@/lib/ty
 export function useBatches() {
   const [batches, setBatches] = useState<Batch[]>([]);
   const [invs, setInvs] = useState<Pick<Invitation, "batch_id" | "outcome" | "campaign">[]>([]);
+  const [loaded, setLoaded] = useState(false);
   const load = useCallback(async () => {
     const [b, i] = await Promise.all([
       sb().from("batches").select("*").order("created_at", { ascending: false }).limit(50),
       sb().from("invitations").select("batch_id, outcome, campaign"),
     ]);
-    setBatches((b.data ?? []) as Batch[]); setInvs((i.data ?? []) as any);
+    setBatches((b.data ?? []) as Batch[]); setInvs((i.data ?? []) as any); setLoaded(true);
   }, []);
   useEffect(() => {
     load();
@@ -21,7 +22,7 @@ export function useBatches() {
       .subscribe();
     return () => { sb().removeChannel(ch); };
   }, [load]);
-  return { batches, invs, reload: load };
+  return { batches, invs, loaded, reload: load };
 }
 
 export function useCampaign(id: string) {

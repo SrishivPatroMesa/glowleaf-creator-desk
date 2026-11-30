@@ -33,7 +33,7 @@ export default function CampaignPage() {
   const lastAct = useMemo(() => { const m = new Map<string, string>(); for (const x of msgs) if (x.invitation_id) m.set(x.invitation_id, x.created_at); return m; }, [msgs]);
   const mailCount = useMemo(() => { const m = new Map<string, number>(); for (const x of msgs) if (x.invitation_id) m.set(x.invitation_id, (m.get(x.invitation_id) ?? 0) + 1); return m; }, [msgs]);
 
-  if (!loaded) return <><Topbar trail={["Campaigns", "Loading"]} /><div className="content muted">Loading campaign…</div></>;
+  if (!loaded) return <><Topbar trail={["Campaigns"]} /><div className="content"><div className="skel-hero" /><div className="skel-row">{[0, 1, 2, 3, 4].map((i) => <div key={i} className="skel-card" />)}</div><p className="sr" role="status">Loading campaign</p></div></>;
   if (!batch) return <><Topbar trail={["Campaigns", "Not found"]} /><div className="content"><div className="card empty"><h2>Campaign not found</h2><Link className="btn" href="/">Back to campaigns</Link></div></div></>;
   if (batch.status === "rejected") return <Rejected b={batch} />;
 

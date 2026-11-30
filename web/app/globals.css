@@ -453,3 +453,11 @@ input[type="checkbox"] { width: 17px; height: 17px; accent-color: var(--blue); c
   .card { break-inside: avoid; box-shadow: none; }
   .rhero { -webkit-print-color-adjust: exact; print-color-adjust: exact; padding-bottom: 20px; }
 }
+
+/* Loading skeleton */
+.skel-hero, .skel-card { border-radius: var(--r-xl); background: linear-gradient(90deg, var(--line-2) 0%, var(--panel) 50%, var(--line-2) 100%); background-size: 200% 100%; animation: skel 1.2s ease-in-out infinite; }
+.skel-hero { height: 190px; }
+.skel-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; margin-top: 18px; }
+.skel-card { height: 110px; border-radius: var(--r-lg); }
+@keyframes skel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (max-width: 900px) { .skel-row { grid-template-columns: 1fr 1fr; } }

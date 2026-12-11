@@ -74,21 +74,34 @@ async function peek() {
   const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: USER, pass: PASS }, logger: false });
   await client.connect();
   const out: unknown[] = [];
-  const lock = await client.getMailboxLock("[Gmail]/All Mail");
-  try {
-    const uids = (await client.search({ gmraw: "newer_than:1d (INV-T01 OR INV-T02)" }, { uid: true })) || [];
-    for await (const m of client.fetch(uids.slice(-15).join(",") || "1", { envelope: true, flags: true, labels: true }, { uid: true }))
-      out.push({ uid: m.uid, subject: m.envelope?.subject, from: m.envelope?.from?.[0]?.address, to: m.envelope?.to?.map((a) => a.address), flags: [...(m.flags ?? [])], labels: [...(m.labels ?? [])] });
-  } finally { lock.release(); }
+  for (const box of ["[Gmail]/All Mail", "[Gmail]/Spam"]) {
+    const lock = await client.getMailboxLock(box);
+    try {
+      const uids = (await client.search({ gmraw: "newer_than:1d INV" }, { uid: true })) || [];
+      if (uids.length) for await (const m of client.fetch(uids.slice(-15).join(","), { envelope: true, flags: true, labels: true }, { uid: true }))
+        out.push({ box, uid: m.uid, subject: m.envelope?.subject, from: m.envelope?.from?.[0]?.address, to: m.envelope?.to?.map((a) => a.address), flags: [...(m.flags ?? [])], labels: [...(m.labels ?? [])] });
+    } finally { lock.release(); }
+  }
   await client.logout();
   return out;
 }
 
+// Creator replies are read from the inbox AND from spam (short replies like "Yes" often land in spam);
+// a Glowleaf reply found in spam is processed and moved back to the inbox.
 async function readInbox() {
   const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: USER, pass: PASS }, logger: false });
   await client.connect();
-  const stats = { seen: 0, matched: 0, unmatched: 0, skipped: 0, errors: [] as string[] };
-  const lock = await client.getMailboxLock("INBOX");
+  const stats = { seen: 0, matched: 0, unmatched: 0, skipped: 0, rescued_from_spam: 0, errors: [] as string[] };
+  for (const box of ["INBOX", "[Gmail]/Spam"]) {
+    try { await readBox(client, box, stats); } catch (e) { stats.errors.push(`${box}: ${String((e as Error).message ?? e)}`); }
+  }
+  await client.logout();
+  return stats;
+}
+
+async function readBox(client: ImapFlow, box: string, stats: { seen: number; matched: number; unmatched: number; skipped: number; rescued_from_spam: number; errors: string[] }) {
+  const spam = box !== "INBOX";
+  const lock = await client.getMailboxLock(box);
   try {
     // Read or unread doesn't matter (someone may open the inbox): anything from the last 2 days that we
     // haven't labelled glowleaf-done yet. Duplicates are also blocked in the database by Message-ID.
@@ -114,7 +127,7 @@ async function readInbox() {
       const from = (p.from?.value?.[0]?.address ?? "").toLowerCase();
       stats.seen++;
       if (!from || from === USER.toLowerCase() || isAuto(p, from)) {
-        stats.skipped++; await markDone(client, uid); continue;
+        stats.skipped++; if (!spam) await markDone(client, uid); continue;
       }
       const addrs = (x: any) => (Array.isArray(x) ? x : x ? [x] : []).flatMap((a: any) => a.value ?? []).map((v: any) => v.address).filter(Boolean);
       const deliveredTo = [].concat(p.headers.get("delivered-to") ?? []).map(String);
@@ -126,11 +139,10 @@ async function readInbox() {
       } });
       if (status >= 500 || status === 0) { stats.errors.push(`uid ${uid}: ${status} ${JSON.stringify(out).slice(0, 200)}`); continue; } // retry next minute
       await markDone(client, uid);
+      if (spam) { await client.messageMove(String(uid), "INBOX", { uid: true }); stats.rescued_from_spam++; }
       if (out.matched) stats.matched++; else stats.unmatched++;
     }
   } finally { lock.release(); }
-  await client.logout();
-  return stats;
 }
 
 export async function POST(req: Request) {

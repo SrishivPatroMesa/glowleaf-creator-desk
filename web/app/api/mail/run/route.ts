@@ -63,14 +63,21 @@ const isAuto = (p: any, from: string) => {
     /^(automatic reply|auto(-| )?reply|out of (the )?office|delivery status notification|undeliverable|mail delivery)/i.test(p.subject ?? "");
 };
 
+const DONE = "glowleaf-done";
+async function markDone(client: ImapFlow, uid: number) {
+  await client.messageFlagsAdd(String(uid), [DONE], { uid: true, useLabels: true });
+  await client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
+}
+
 async function readInbox() {
   const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: USER, pass: PASS }, logger: false });
   await client.connect();
   const stats = { seen: 0, matched: 0, unmatched: 0, skipped: 0, errors: [] as string[] };
   const lock = await client.getMailboxLock("INBOX");
   try {
-    const since = new Date(Date.now() - 3 * 864e5);
-    const unseen = (await client.search({ seen: false, since }, { uid: true })) || [];
+    // Read or unread doesn't matter (someone may open the inbox): anything from the last 2 days that we
+    // haven't labelled glowleaf-done yet. Duplicates are also blocked in the database by Message-ID.
+    const unseen = (await client.search({ gmraw: `newer_than:2d -label:${DONE}` }, { uid: true })) || [];
     // Only touch Glowleaf mail: [INV-xxx] in the subject, our +token reply address, or a reply to one of our emails.
     // Everything else in the inbox is left exactly as it is (stays unread, never read by the app).
     const [u, d] = USER.toLowerCase().split("@");
@@ -92,7 +99,7 @@ async function readInbox() {
       const from = (p.from?.value?.[0]?.address ?? "").toLowerCase();
       stats.seen++;
       if (!from || from === USER.toLowerCase() || isAuto(p, from)) {
-        stats.skipped++; await client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true }); continue;
+        stats.skipped++; await markDone(client, uid); continue;
       }
       const addrs = (x: any) => (Array.isArray(x) ? x : x ? [x] : []).flatMap((a: any) => a.value ?? []).map((v: any) => v.address).filter(Boolean);
       const deliveredTo = [].concat(p.headers.get("delivered-to") ?? []).map(String);
@@ -103,7 +110,7 @@ async function readInbox() {
         message_id: p.messageId ?? `<imap-${uid}@${USER}>`, in_reply_to: p.inReplyTo ?? null, references: refs,
       } });
       if (status >= 500 || status === 0) { stats.errors.push(`uid ${uid}: ${status} ${JSON.stringify(out).slice(0, 200)}`); continue; } // retry next minute
-      await client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
+      await markDone(client, uid);
       if (out.matched) stats.matched++; else stats.unmatched++;
     }
   } finally { lock.release(); }

@@ -137,6 +137,10 @@ async function creatorEmailOf(invId: string) {
 
 async function routeMail(m: Mail, source: string) {
   let invId: string | null = null, how = "";
+  if (m.message_id) {
+    const { data: seen } = await db.from("messages").select("id").eq("direction", "in").eq("rfc_message_id", m.message_id).maybeSingle();
+    if (seen) return { ok: true, matched: true, duplicate: true };
+  }
 
   // 1. Our Reply-To carries a per-invitation token: anything+TOKEN@
   const token = m.to.map((t) => t.match(/\+([a-f0-9]{8,})@/)?.[1]).find(Boolean);

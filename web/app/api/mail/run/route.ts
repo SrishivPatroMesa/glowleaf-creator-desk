@@ -69,6 +69,21 @@ async function markDone(client: ImapFlow, uid: number) {
   await client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
 }
 
+// Diagnostics: subjects/senders/labels of the newest messages in the inbox (no bodies).
+async function peek() {
+  const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: USER, pass: PASS }, logger: false });
+  await client.connect();
+  const out: unknown[] = [];
+  const lock = await client.getMailboxLock("[Gmail]/All Mail");
+  try {
+    const uids = (await client.search({ gmraw: "newer_than:1d (INV-T01 OR INV-T02)" }, { uid: true })) || [];
+    for await (const m of client.fetch(uids.slice(-15).join(",") || "1", { envelope: true, flags: true, labels: true }, { uid: true }))
+      out.push({ uid: m.uid, subject: m.envelope?.subject, from: m.envelope?.from?.[0]?.address, to: m.envelope?.to?.map((a) => a.address), flags: [...(m.flags ?? [])], labels: [...(m.labels ?? [])] });
+  } finally { lock.release(); }
+  await client.logout();
+  return out;
+}
+
 async function readInbox() {
   const client = new ImapFlow({ host: "imap.gmail.com", port: 993, secure: true, auth: { user: USER, pass: PASS }, logger: false });
   await client.connect();
@@ -122,6 +137,7 @@ export async function POST(req: Request) {
   if (!SECRET || req.headers.get("x-desk-secret") !== SECRET) return json({ error: "Forbidden" }, 403);
   if (!USER || !PASS) return json({ ok: false, error: "GMAIL_USER / GMAIL_APP_PASSWORD not set in Vercel" }, 503);
   const sendOnly = new URL(req.url).searchParams.get("send_only") === "1";
+  if (new URL(req.url).searchParams.get("peek") === "1") return json(await peek());
   const out: Record<string, unknown> = {};
   try { out.send = await sendQueued(); } catch (e) { out.send = { error: String((e as Error).message ?? e) }; }
   if (!sendOnly) {

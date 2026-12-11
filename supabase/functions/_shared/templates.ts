@@ -73,9 +73,9 @@ export function creatorEmail(kind: string, c: Ctx): { subject: string; body: str
 
 export function escalationEmail(c: Ctx, reason: string, reply: string, askedFee: number | null, standard: number, max: number, appUrl: string) {
   return {
-    subject: `[${c.invite_id}] ESCALATION [${c.invite_id}]: ${c.creator_name} needs your decision`,
+    subject: `ESCALATION [${c.invite_id}]`,
     body:
-      `${c.creator_name} (${c.creator_email}) replied to the ${c.campaign} invitation with something the brief doesn't cover.\n\n` +
+      `Invitation: ${c.invite_id} (${c.campaign})\nCreator: ${c.creator_name} (${c.creator_email})\n\n${c.creator_name} replied to the ${c.campaign} invitation with something the brief doesn't cover.\n\n` +
       `Why this needs you: ${reason}\n` +
       `Fee on the table: ${inr(c.offered_fee)} (standard ${inr(standard)}, approved max ${inr(max)})\n` +
       (askedFee ? `Fee they mentioned: ${inr(askedFee)}\n` : "") +

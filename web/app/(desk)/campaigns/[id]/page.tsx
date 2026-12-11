@@ -211,7 +211,7 @@ export default function CampaignPage() {
                 <div><span>Source file</span><b style={{ wordBreak: "break-all" }}>{batch.filename}</b></div>
                 <div><span>Uploaded</span><b>{dateTime(batch.created_at)}</b></div>
                 <div><span>Reminder after</span><b>{settings ? duration(settings.reminder_after_min) : "–"}</b></div>
-                <div><span>Email mode</span><b>{settings?.email_mode === "resend" ? "Sending" : "Record only"}</b></div>
+                <div><span>Email mode</span><b>{settings?.email_mode && settings.email_mode !== "log" ? "Live email" : "Record only"}</b></div>
               </div>
             </section>
             <Feed events={events} invs={invs} crOf={crOf} now={now} />

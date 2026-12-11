@@ -45,10 +45,11 @@ export default function SettingsPage() {
           </div>
         </section>
         <section className="card">
-          <div className="card-h"><h3>Sending</h3><span className={`badge ${s.email_mode === "resend" ? "s-CONFIRMED" : "s-NO_RESPONSE"}`}>{s.email_mode === "resend" ? "Emails are sent" : "Record only"}</span></div>
+          <div className="card-h"><h3>Sending</h3><span className={`badge ${s.email_mode !== "log" ? "s-CONFIRMED" : "s-NO_RESPONSE"}`}>{s.email_mode !== "log" ? "Emails are sent" : "Record only"}</span></div>
           <div className="card-b" style={{ display: "grid", gap: 14 }}>
             <div className="field"><label htmlFor="m">Email mode</label>
               <select id="m" value={s.email_mode} onChange={(e) => set({ email_mode: e.target.value as Settings["email_mode"] })}>
+                <option value="gmail">Send and receive through the Glowleaf Gmail inbox (live)</option>
                 <option value="log">Record only: nothing leaves, every email shows in the dashboard</option>
                 <option value="resend">Send through Resend</option>
               </select></div>

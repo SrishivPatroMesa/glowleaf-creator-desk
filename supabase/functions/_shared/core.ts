@@ -22,7 +22,7 @@ export async function settings() {
   const { data, error } = await db.from("settings").select("*").eq("id", 1).single();
   if (error) throw error;
   return data as {
-    reminder_after_min: number; no_response_after_min: number; email_mode: "log" | "resend";
+    reminder_after_min: number; no_response_after_min: number; email_mode: "log" | "resend" | "gmail";
     from_address: string; demo_redirect_to: string | null; inbound_domain: string | null;
   };
 }
@@ -43,7 +43,7 @@ interface SendArgs {
 }
 
 /** Records the message first (unique indexes stop duplicates), then delivers. */
-export async function send(a: SendArgs): Promise<"sent" | "logged" | "duplicate" | "suppressed" | "failed"> {
+export async function send(a: SendArgs): Promise<"sent" | "queued" | "logged" | "duplicate" | "suppressed" | "failed"> {
   if (a.toCreator && await isSuppressed(a.to)) {
     await db.from("messages").insert({
       batch_id: a.batch_id, invitation_id: a.invitation_id, direction: "out", kind: `${a.kind}_blocked`,
@@ -52,15 +52,18 @@ export async function send(a: SendArgs): Promise<"sent" | "logged" | "duplicate"
     return "suppressed";
   }
   const s = await settings();
+  const id = crypto.randomUUID();
   const { data: row, error } = await db.from("messages").insert({
-    batch_id: a.batch_id, invitation_id: a.invitation_id ?? null, direction: "out", kind: a.kind,
-    to_email: a.to, from_email: s.from_address, subject: a.subject, body: a.body, delivery: "pending",
+    id, batch_id: a.batch_id, invitation_id: a.invitation_id ?? null, direction: "out", kind: a.kind,
+    to_email: a.to, from_email: s.from_address, subject: a.subject, body: a.body,
+    delivery: s.email_mode === "gmail" ? "queued" : "pending", rfc_message_id: `<${id}@glowleaf.desk>`,
   }).select("id").single();
   if (error) {
     if ((error as { code?: string }).code === "23505") return "duplicate";
     throw error;
   }
 
+  if (s.email_mode === "gmail") { kickMailWorker(); return "queued"; }
   if (s.email_mode === "log") {
     await db.from("messages").update({ delivery: "logged" }).eq("id", row.id);
     return "logged";
@@ -87,6 +90,57 @@ export async function send(a: SendArgs): Promise<"sent" | "logged" | "duplicate"
   } catch (e) {
     await db.from("messages").update({ delivery: "failed", error: String(e) }).eq("id", row.id);
     return "failed";
+  }
+}
+
+// Wake the Vercel mail worker so queued mail goes out within seconds (cron also runs it every minute).
+let kicked = false;
+export function kickMailWorker() {
+  if (kicked) return;
+  kicked = true;
+  const p = (async () => {
+    try {
+      await new Promise((r) => setTimeout(r, 400)); // let the rest of this request queue its mail too
+      const { data: secret } = await db.rpc("get_cron_secret");
+      await fetch(`${APP_URL}/api/mail/run?send_only=1`, {
+        method: "POST", headers: { "x-desk-secret": String(secret ?? ""), "content-type": "application/json" }, body: "{}",
+        signal: AbortSignal.timeout(25000),
+      });
+    } catch (e) { console.error("kick failed", e); } finally { kicked = false; }
+  })();
+  // deno-lint-ignore no-explicit-any
+  const rt = (globalThis as any).EdgeRuntime;
+  if (rt?.waitUntil) rt.waitUntil(p);
+}
+
+// ---- Outbox (used by the Vercel mail worker) ---------------------------------
+const MANAGER_KINDS = ["escalation", "summary", "validation_error"];
+
+export async function claimOutbox() {
+  const { data: rows, error } = await db.rpc("claim_outbox", { n: 20 });
+  if (error) throw error;
+  const out = [];
+  for (const m of rows ?? []) {
+    let reply_token: string | null = null, in_reply_to: string | null = null, references: string[] = [];
+    if (m.invitation_id && !MANAGER_KINDS.includes(m.kind)) {
+      const { data: inv } = await db.from("invitations").select("reply_token").eq("id", m.invitation_id).single();
+      reply_token = inv?.reply_token ?? null;
+      const { data: thread } = await db.from("messages").select("rfc_message_id, direction, kind, created_at")
+        .eq("invitation_id", m.invitation_id).lt("created_at", m.created_at).not("rfc_message_id", "is", null)
+        .order("created_at", { ascending: true });
+      const t = (thread ?? []).filter((r) => !MANAGER_KINDS.includes(r.kind));
+      references = t.map((r) => r.rfc_message_id!).slice(-10);
+      in_reply_to = references.at(-1) ?? null;
+    }
+    out.push({ id: m.id, kind: m.kind, to: m.to_email, subject: m.subject, body: m.body, message_id: m.rfc_message_id ?? `<${m.id}@glowleaf.desk>`, reply_token, in_reply_to, references, attempts: m.attempts });
+  }
+  return out;
+}
+
+export async function ackOutbox(results: { id: string; ok: boolean; error?: string; attempts?: number }[]) {
+  for (const r of results) {
+    if (r.ok) await db.from("messages").update({ delivery: "sent", error: null }).eq("id", r.id);
+    else await db.from("messages").update({ delivery: (r.attempts ?? 0) >= 6 ? "failed" : "queued", error: String(r.error ?? "send failed").slice(0, 500) }).eq("id", r.id);
   }
 }
 
@@ -136,7 +190,11 @@ async function close(inv: Record<string, any>, state: State, outcome: string, re
 }
 
 // ---- Handling a reply --------------------------------------------------------
-export async function handleReply(invitation_id: string, from: string, subject: string, text: string, source: string) {
+export async function handleReply(invitation_id: string, from: string, subject: string, text: string, source: string, rfcId: string | null = null, inReplyTo: string | null = null) {
+  if (rfcId) {
+    const { data: seen } = await db.from("messages").select("id").eq("direction", "in").eq("rfc_message_id", rfcId).maybeSingle();
+    if (seen) return { duplicate: true } as unknown as Decision;
+  }
   let { inv, cr } = await loadInvitation(invitation_id);
 
   const { data: lastOut } = await db.from("messages").select("body").eq("invitation_id", inv.id)
@@ -147,10 +205,15 @@ export async function handleReply(invitation_id: string, from: string, subject: 
     offeredFee: inv.offered_fee, lastOutbound: lastOut?.body ?? "",
   });
 
-  const { data: msg } = await db.from("messages").insert({
+  const { data: msg, error: insErr } = await db.from("messages").insert({
     batch_id: inv.batch_id, invitation_id: inv.id, direction: "in", kind: "reply", from_email: from,
     to_email: "partnerships", subject, body: text, extraction: { ...x, parsed_by: how, via: source }, delivery: "received",
+    rfc_message_id: rfcId, in_reply_to: inReplyTo,
   }).select("id").single();
+  if (insErr) {
+    if ((insErr as { code?: string }).code === "23505") return { duplicate: true } as unknown as Decision;
+    throw insErr;
+  }
 
   // Optimistic concurrency: retry if another reply changed the invitation meanwhile.
   for (let attempt = 0; attempt < 3; attempt++) {

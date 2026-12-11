@@ -1,7 +1,7 @@
 // Glowleaf Creator Desk API: POST /desk/upload | /desk/inbound | /desk/tick
 // Access: upload and the creator simulator are open (dashboard has no login); real inbound webhooks are svix-verified; tick needs the cron secret.
 import * as XLSX from "npm:xlsx@0.18.5";
-import { db, cors, json, send, startBatch, event, requireUser, handleReply, runTimers } from "../_shared/core.ts";
+import { db, cors, json, send, startBatch, event, requireUser, handleReply, runTimers, isInternal, claimOutbox, ackOutbox } from "../_shared/core.ts";
 import { validateRoster } from "../_shared/validate.ts";
 import { validationEmail } from "../_shared/templates.ts";
 
@@ -89,16 +89,25 @@ async function inbound(req: Request): Promise<Response> {
     return json({ ok: true, decision: d });
   }
 
+  // (c) Real mailbox (Gmail via the Vercel mail worker), authenticated with the cron secret
+  if (body.mail) {
+    if (!(await isInternal(req))) return json({ error: "Forbidden" }, 403);
+    const m = body.mail;
+    return json(await routeMail({
+      from: addr(String(m.from ?? "")),
+      to: ([] as string[]).concat(m.to ?? []).map((t: string) => addr(t)),
+      subject: String(m.subject ?? ""), text: String(m.text ?? ""),
+      message_id: m.message_id ? String(m.message_id) : null,
+      in_reply_to: m.in_reply_to ? String(m.in_reply_to) : null,
+      references: ([] as string[]).concat(m.references ?? []).map(String),
+    }, "email"));
+  }
+
   // (a) Resend inbound webhook
   const secret = Deno.env.get("RESEND_WEBHOOK_SECRET");
   if (!secret || !(await verifySvix(req, raw, secret))) return json({ error: "Unverified webhook" }, 401);
   if (body.type !== "email.received") return json({ ok: true, ignored: body.type });
   const d = body.data ?? {};
-  const from = addr(String(d.from ?? ""));
-  const to: string[] = (d.to ?? []).map((t: string) => addr(t));
-  const subject = String(d.subject ?? "");
-
-  // Fetch the full body from Resend's received-email API
   let text = d.text ?? "";
   if (!text && d.email_id && Deno.env.get("RESEND_API_KEY")) {
     const r = await fetch(`https://api.resend.com/emails/receiving/${d.email_id}`, {
@@ -106,33 +115,81 @@ async function inbound(req: Request): Promise<Response> {
     });
     if (r.ok) { const e = await r.json(); text = e.text ?? (e.html ?? "").replace(/<[^>]+>/g, " "); }
   }
+  return json(await routeMail({
+    from: addr(String(d.from ?? "")), to: (d.to ?? []).map((t: string) => addr(t)), subject: String(d.subject ?? ""),
+    text: String(text), message_id: d.message_id ?? null, in_reply_to: null, references: [],
+  }, "email"));
+}
 
-  // Match: reply+TOKEN@ address first, then [INV-xxx] in subject + sender's email
-  let invId: string | null = null;
-  const token = to.map((t) => t.match(/^reply\+([a-f0-9]+)@/)?.[1]).find(Boolean);
+// "squad_1+cp1@x.co" and "squad_1@x.co" are the same mailbox.
+const base = (e: string) => e.toLowerCase().replace(/\+[^@]*@/, "@");
+const MANAGER_KINDS = ["escalation", "summary", "validation_error"];
+const MANAGER_SUBJECT = /ESCALATION \[|Creator outreach summary|Upload rejected/i;
+
+interface Mail { from: string; to: string[]; subject: string; text: string; message_id: string | null; in_reply_to: string | null; references: string[] }
+
+async function creatorEmailOf(invId: string) {
+  const { data: inv } = await db.from("invitations").select("batch_id, creator_id").eq("id", invId).single();
+  if (!inv) return null;
+  const { data: cr } = await db.from("batch_creators").select("email").eq("batch_id", inv.batch_id).eq("creator_id", inv.creator_id).single();
+  return (cr?.email ?? "").toLowerCase() || null;
+}
+
+async function routeMail(m: Mail, source: string) {
+  let invId: string | null = null, how = "";
+
+  // 1. Our Reply-To carries a per-invitation token: anything+TOKEN@
+  const token = m.to.map((t) => t.match(/\+([a-f0-9]{8,})@/)?.[1]).find(Boolean);
   if (token) {
     const { data } = await db.from("invitations").select("id").eq("reply_token", token).maybeSingle();
-    invId = data?.id ?? null;
+    if (data) { invId = data.id; how = "token"; }
   }
+
+  // 2. Thread headers point at one of our creator emails (never a manager email)
   if (!invId) {
-    const tag = subject.match(/\[(INV-[A-Za-z0-9-]+)\]/i)?.[1]?.toUpperCase();
-    if (tag) {
-      const { data } = await db.from("invitations").select("id, batch_id, creator_id, created_at").eq("invite_id", tag).order("created_at", { ascending: false });
-      for (const c of data ?? []) {
-        const { data: cr } = await db.from("batch_creators").select("email").eq("batch_id", c.batch_id).eq("creator_id", c.creator_id).single();
-        if (cr?.email === from) { invId = c.id; break; }
-      }
+    const ids = [m.in_reply_to, ...m.references].filter(Boolean).map((s) => s!.trim()).flatMap((s) => s.match(/<[^>]+>/g) ?? [s]);
+    if (ids.length) {
+      const { data } = await db.from("messages").select("invitation_id, kind, created_at").in("rfc_message_id", ids)
+        .not("invitation_id", "is", null).order("created_at", { ascending: false });
+      const hit = (data ?? []).find((r) => !MANAGER_KINDS.includes(r.kind));
+      if (hit && !(data ?? []).some((r) => MANAGER_KINDS.includes(r.kind) && r.created_at > hit.created_at)) { invId = hit.invitation_id; how = "thread"; }
     }
   }
-  if (!invId) { await event(null, null, "unmatched_inbound", { from, subject }); return json({ ok: true, matched: false }); }
 
-  // Only the invited creator can move their own deal
-  const { data: inv } = await db.from("invitations").select("batch_id, creator_id").eq("id", invId).single();
-  const { data: cr } = await db.from("batch_creators").select("email").eq("batch_id", inv!.batch_id).eq("creator_id", inv!.creator_id).single();
-  if (cr?.email !== from) { await event(inv!.batch_id, invId, "foreign_sender", { from }); return json({ ok: true, matched: false }); }
+  // 3. [INV-xxx] in the subject + the creator's mailbox (open invitation first, newest first)
+  if (!invId && !MANAGER_SUBJECT.test(m.subject)) {
+    const tag = m.subject.match(/\[\s*(INV-[A-Za-z0-9_-]+)\s*\]/i)?.[1]?.toUpperCase();
+    if (tag) {
+      const { data } = await db.from("invitations").select("id, batch_id, creator_id, state, created_at").ilike("invite_id", tag).order("created_at", { ascending: false }).limit(50);
+      const mine = [];
+      for (const c of data ?? []) {
+        const { data: cr } = await db.from("batch_creators").select("email").eq("batch_id", c.batch_id).eq("creator_id", c.creator_id).single();
+        if (cr?.email && base(cr.email) === base(m.from)) mine.push(c);
+      }
+      const open = mine.find((c) => !["confirmed", "declined", "no_response", "escalated"].includes(c.state));
+      const pick = open ?? mine[0];
+      if (pick) { invId = pick.id; how = "subject"; }
+    }
+  }
 
-  const dec = await handleReply(invId, from, subject, String(text), "email");
-  return json({ ok: true, decision: dec });
+  if (!invId) { await event(null, null, "unmatched_inbound", { from: m.from, subject: m.subject }); return { ok: true, matched: false }; }
+
+  // Only the invited creator's mailbox can move a deal matched by subject or thread; the private token is proof enough.
+  const crEmail = await creatorEmailOf(invId);
+  if (how !== "token" && (!crEmail || base(crEmail) !== base(m.from))) {
+    await event(null, invId, "foreign_sender", { from: m.from, subject: m.subject });
+    return { ok: true, matched: false, reason: "sender is not the creator" };
+  }
+  const dec = await handleReply(invId, m.from, m.subject, m.text, source, m.message_id, m.in_reply_to);
+  return { ok: true, matched: true, via: how, decision: dec };
+}
+
+// Outbox for the Vercel mail worker: claim queued mail, then acknowledge what was sent.
+async function outbox(req: Request): Promise<Response> {
+  if (!(await isInternal(req))) return json({ error: "Forbidden" }, 403);
+  const body = await req.json().catch(() => ({}));
+  if (body.op === "ack") { await ackOutbox(body.results ?? []); return json({ ok: true }); }
+  return json({ ok: true, messages: await claimOutbox() });
 }
 
 // Called every minute by pg_cron. Sends due reminders, closes silent invitations, sends summaries.
@@ -152,6 +209,7 @@ Deno.serve(async (req) => {
     if (route === "upload") return await upload(req);
     if (route === "inbound") return await inbound(req);
     if (route === "tick") return await tick(req);
+    if (route === "outbox") return await outbox(req);
     return json({ error: "Not found" }, 404);
   } catch (e) {
     console.error(e);

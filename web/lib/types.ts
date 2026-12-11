@@ -13,4 +13,4 @@ export interface Message {
   subject: string | null; body: string | null; extraction: any; decision: any; delivery: string; error: string | null; created_at: string;
 }
 export interface Ev { id: number; batch_id: string; invitation_id: string | null; type: string; detail: any; created_at: string }
-export interface Settings { reminder_after_min: number; no_response_after_min: number; email_mode: "log" | "resend"; from_address: string; demo_redirect_to: string | null; inbound_domain: string | null }
+export interface Settings { reminder_after_min: number; no_response_after_min: number; email_mode: "log" | "resend" | "gmail"; from_address: string; demo_redirect_to: string | null; inbound_domain: string | null }

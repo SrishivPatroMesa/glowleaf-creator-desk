@@ -90,52 +90,73 @@ function sanitize(i: Record<string, unknown>): Extraction {
   };
 }
 
-// Drop quoted earlier messages ("On ... wrote:", lines starting with ">")
+// Drop quoted earlier messages and signatures: Gmail "On ... wrote:" (often wrapped over 2 lines),
+// Outlook "From: / Sent:" headers, "-----Original Message-----", "____" separators, ">" lines.
 export function stripQuoted(t: string): string {
-  const lines = t.replace(/\r/g, "").split("\n");
-  const out: string[] = [];
-  for (const l of lines) {
-    if (/^On .+wrote:\s*$/i.test(l.trim()) || /^-{2,}\s*Original Message/i.test(l.trim())) break;
-    if (l.trim().startsWith(">")) continue;
-    out.push(l);
-  }
-  return out.join("\n").trim();
+  let s = t.replace(/\r/g, "");
+  const cutters = [
+    /\n[ \t]*On [^\n]{0,300}(?:\n[^\n]{0,300}){0,2}?wrote:[ \t]*(\n|$)/i,
+    /\n[ \t]*-{2,}\s*Original Message\s*-{0,}/i,
+    /\n[ \t]*-{2,}\s*Forwarded message\s*-{0,}/i,
+    /\n[ \t]*_{8,}/,
+    /\n[ \t]*From:[^\n]*\n[ \t]*(Sent|Date):/i,
+    /\n[ \t]*Sent from my /i,
+    /\n-- \n/,
+  ];
+  s = "\n" + s;
+  for (const re of cutters) { const m = s.match(re); if (m && m.index !== undefined) s = s.slice(0, m.index); }
+  return s.split("\n").filter((l) => !l.trim().startsWith(">")).join("\n").trim();
 }
 
-// ---------- Rules fallback (demo without an API key) ----------
+// ---------- Rules fallback (used when no AI key is configured) ----------
 export function parseFee(t: string): number | null {
-  const s = t.toLowerCase().replace(/,/g, "");
-  const re = /(?:₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(k|thousand|l|lac|lakh|lakhs)?\b/g;
+  const s = t.toLowerCase().replace(/(\d),(?=\d)/g, "$1").replace(/\/-/g, "");
+  const re = /(₹|rs\.?|inr)?\s*(\d+(?:\.\d+)?)\s*(k\b|thousand|lakhs?\b|lacs?\b|l\b)?/g;
   let best: number | null = null;
   for (const m of s.matchAll(re)) {
-    let n = parseFloat(m[1]);
-    const unit = m[2];
-    const hasCurrency = /₹|rs|inr/.test(m[0]);
+    let n = parseFloat(m[2]);
+    const unit = m[3];
+    const before = s.slice(Math.max(0, (m.index ?? 0) - 12), m.index ?? 0);
+    const hasCurrency = !!m[1] || /(₹|rs\.?|inr|rupees?)\s*$/.test(before) || /^\s*(rupees|rs|inr)/.test(s.slice((m.index ?? 0) + m[0].length));
     if (unit === "k" || unit === "thousand") n *= 1000;
     else if (unit && unit.startsWith("l")) n *= 100000;
-    else if (!hasCurrency && n < 1000) continue; // likely a count/date, not a fee
-    if (n >= 1000 && n <= 10000000) best = Math.round(n);
+    else if (!hasCurrency && n < 1000) continue; // a count or date, not a fee
+    if (/^(19|20)\d\d$/.test(m[2]) && !hasCurrency && !unit) continue; // a year
+    if (n >= 500 && n <= 10000000) best = Math.round(n);
   }
   return best;
 }
 
 export function viaRules(raw: string): Extraction {
-  const t = stripQuoted(raw).toLowerCase();
+  const t = stripQuoted(raw).toLowerCase().replace(/[’‘]/g, "'").replace(/\s+/g, " ").trim();
   const has = (re: RegExp) => re.test(t);
   const fee = parseFee(t);
   const x: Extraction = {
     intent: "unclear", fee, commits_at_fee: false,
     asks_exclusivity: has(/exclusiv/),
-    asks_ad_usage: has(/usage right|paid usage|whitelist|spark ad|boost|in (your )?ads|for ads|ad usage|run (it|them) as ads/),
-    other_terms: [], summary: "Parsed with keyword rules (no AI key configured)",
+    asks_ad_usage: has(/usage rights?|paid usage|content usage|whitelist|spark ads?|boost(ing|ed)?\b|paid (ads?|media|promotion)|\b(in|for|as|into) (your |paid |meta |instagram |facebook )?ads?\b|ad usage|ads? rights|\brun (it|them|my (content|reel|video)) as (an )?ads?|repurpos|reuse (my|the) (content|reel|video)|use (my|the) (content|reel|video) (in|for) (ads|advert)/),
+    other_terms: [], summary: "Read with keyword rules",
   };
-  if (has(/unsubscribe|stop (emailing|contacting|sending)|don'?t (email|contact|message) me|do not (email|contact)|remove me/)) x.intent = "opt_out";
-  else if (has(/\b(not interested|no thanks|no thank you|i'?ll pass|have to pass|decline|can'?t do (this|it)|won'?t be able)\b/)) x.intent = "decline";
-  else if (fee != null && has(/\b(my rate|charge|can you do|could you do|would need|need at least|minimum|budget|negotia|counter|instead|how about|bump)\b/)) x.intent = "counter";
-  else if (has(/\b(yes|yep|sure|deal|sounds good|happy to|i'?m in|count me in|confirmed|i accept|agreed|works for me|let'?s do it|go ahead)\b/)) {
-    x.intent = "accept";
-    x.commits_at_fee = fee != null && has(/\b(for|at)\b/);
-  } else if (fee != null) x.intent = "counter";
+  const optOut = /unsubscribe|stop (emailing|contacting|sending|messaging|mailing)|(don'?t|do not|never) (email|contact|message|mail|reach out to) me|remove me|take me off|opt(ed)? out|no more emails|leave me alone/;
+  const decline = /\b(not interested|no thanks|no thank you|no,? thank|i'?ll pass|i will pass|have to pass|going to pass|gonna pass|pass on this|pass this time|decline|declining|can'?t (do|take|make)|cannot (do|take)|won'?t be able|not able to|unable to|not for me|doesn'?t work for me|does not work for me|not possible|not available|too busy|fully booked|not this time|i'?m out|count me out|not a fit|not keen|rather not|i don'?t think so)\b/;
+  const negNo = /^(no|nope|nah|no way|sorry)\b/;
+  const yes = /\b(yes|yeah|yep|yup|ya|sure|deal|done|ok|okay|okk?|alright|all right|sounds (good|great|fine|perfect)|happy to|glad to|i'?m in|i am in|count me in|confirmed?|i confirm|i accept|accepted|agree|agreed|works for me|that works|let'?s do (it|this)|go ahead|absolutely|definitely|of course|love to|would love|i'?d love|interested|on board|i'?m game|perfect|great|fine by me|fine with me|lock it in)\b/;
+  const notSure = /\b(not sure|unsure|maybe|might|let me think|think about it|get back to you|not certain|will see|let me check|perhaps)\b/;
+  const negotiate = /\b(my (rate|fee|price|charge)s?|i (usually |normally |generally |typically )?charge|charges? (is|are)|can you do|could you do|can we do|could we do|would need|i need|i'?d need|need at least|at least|minimum|min\b|budget|negotia|counter|instead|how about|what about|bump|increase|raise|more than|higher|quote|for (₹|rs|inr)?\s*\d|asking)\b/;
+  const commit = /\b(i'?ll do it|i will do it|i can do it|i'?d do it|i would do it|i'?m in|happy to do|works for me|deal at|deal for|done for|ok(ay)? (at|for|with)|fine (at|for|with)|yes,? (at|for)|i accept|agreed? (at|to|on)|confirm(ed)? (at|for))\b/;
+
+  if (has(optOut)) x.intent = "opt_out";
+  else if (fee != null && fee > 0) {
+    if (has(decline) && !has(negotiate) && !has(yes)) x.intent = "decline";
+    else if (has(commit) || (has(yes) && !t.includes("?") && !has(/\b(can|could) (you|we)\b/))) { x.intent = "accept"; x.commits_at_fee = true; }
+    else x.intent = "counter";
+  }
+  else if (has(decline) || has(negNo)) x.intent = "decline";
+  else if (has(notSure)) x.intent = "unclear";
+  else if (has(negotiate) && has(/\b(more|higher|increase|raise|bump|budget|rate|fee|pay|negotia)\b/)) x.intent = "counter"; // wants more, no number
+  else if (has(yes)) x.intent = "accept";
   else if (t.includes("?")) x.intent = "question";
+  if (x.intent === "accept" && x.fee == null) x.commits_at_fee = false;
+  x.summary = `Keyword rules: ${x.intent}${fee ? ` at ₹${fee}` : ""}${x.asks_exclusivity ? ", mentions exclusivity" : ""}${x.asks_ad_usage ? ", mentions ad usage" : ""}`;
   return x;
 }

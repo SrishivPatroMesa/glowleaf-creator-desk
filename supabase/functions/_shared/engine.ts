@@ -105,10 +105,10 @@ export function decide(inv: InvView, fees: Fees, x: Extraction): Decision {
 
 function counter(inv: InvView, fees: Fees, ask: number): Decision {
   if (ask <= fees.max) {
-    // Within approval: agree to their number, but a deal only exists once they say yes to it.
+    // Within approval: their number is a firm deal (they proposed it, we accept it).
     return {
-      next: "awaiting_confirm", offered_fee: ask, asked_fee: ask, emails: ["agree"],
-      reason: `Asked ₹${ask}, within approved max ₹${fees.max}; offered it, awaiting explicit yes`,
+      next: "confirmed", outcome: "CONFIRMED", agreed_fee: ask, asked_fee: ask, emails: ["confirm"],
+      reason: `Asked ₹${ask}, within approved max ₹${fees.max}; agreed and confirmed`,
     };
   }
   if (!inv.counter_used) {

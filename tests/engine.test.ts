@@ -9,8 +9,8 @@ function t(name: string, got: any, exp: Record<string, any>) {
 }
 t("yes to standard", decide(base, fees, X({ intent: "accept" })), { outcome: "CONFIRMED", agreed_fee: 10000, emails: ["confirm"] });
 t("commit at 12k", decide(base, fees, X({ intent: "accept", fee: 12000, commits_at_fee: true })), { outcome: "CONFIRMED", agreed_fee: 12000 });
-t("ask 12k", decide(base, fees, X({ intent: "counter", fee: 12000 })), { next: "awaiting_confirm", offered_fee: 12000, outcome: undefined });
-t("ask 14k exactly max", decide(base, fees, X({ intent: "counter", fee: 14000 })), { next: "awaiting_confirm", offered_fee: 14000 });
+t("ask 12k", decide(base, fees, X({ intent: "counter", fee: 12000 })), { next: "confirmed", outcome: "CONFIRMED", agreed_fee: 12000, emails: ["confirm"] });
+t("ask 14k exactly max", decide(base, fees, X({ intent: "counter", fee: 14000 })), { outcome: "CONFIRMED", agreed_fee: 14000 });
 t("ask 20k -> counter max", decide(base, fees, X({ intent: "counter", fee: 20000 })), { next: "countered", offered_fee: 14000, emails: ["counter"] });
 const afterCounter: InvView = { state: "countered", offered_fee: 14000, counter_used: true, clarify_used: false };
 t("ok to max", decide(afterCounter, fees, X({ intent: "accept" })), { outcome: "CONFIRMED", agreed_fee: 14000 });

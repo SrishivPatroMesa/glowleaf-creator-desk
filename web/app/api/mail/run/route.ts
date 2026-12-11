@@ -70,7 +70,21 @@ async function readInbox() {
   const lock = await client.getMailboxLock("INBOX");
   try {
     const since = new Date(Date.now() - 3 * 864e5);
-    const uids = (await client.search({ seen: false, since }, { uid: true })) || [];
+    const unseen = (await client.search({ seen: false, since }, { uid: true })) || [];
+    // Only touch Glowleaf mail: [INV-xxx] in the subject, our +token reply address, or a reply to one of our emails.
+    // Everything else in the inbox is left exactly as it is (stays unread, never read by the app).
+    const [u, d] = USER.toLowerCase().split("@");
+    const uids: number[] = [];
+    if (unseen.length) {
+      for await (const m of client.fetch(unseen.join(","), { envelope: true, headers: ["in-reply-to", "references", "delivered-to"] }, { uid: true })) {
+        const subj = m.envelope?.subject ?? "";
+        const to = [...(m.envelope?.to ?? []), ...(m.envelope?.cc ?? [])].map((a) => (a.address ?? "").toLowerCase());
+        const hdr = m.headers ? m.headers.toString().toLowerCase() : "";
+        const isOurs = /\[\s*inv-[a-z0-9_-]+\s*\]/i.test(subj) || to.some((a) => a.startsWith(`${u}+`) && a.endsWith(`@${d}`)) ||
+          hdr.includes("@glowleaf.desk") || hdr.includes(`${u}+`);
+        if (isOurs) uids.push(m.uid);
+      }
+    }
     for (const uid of uids.slice(0, 25)) {
       const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
       if (!msg || !msg.source) continue;

@@ -173,7 +173,7 @@ export function viaRules(raw: string): Extraction {
   const fee = parseFee(t);
   const x: Extraction = {
     intent: "unclear", fee, commits_at_fee: false,
-    asks_exclusivity: has(/exclusiv/),
+    asks_exclusivity: has(/exclusiv|compet(ing|itor)|rival brand|non-?compete|only (work|promote) with (you|glowleaf)|lock(ed)?[- ]in period/),
     asks_ad_usage: has(/usage rights?|paid usage|content usage|whitelist|spark ads?|boost(ing|ed)?\b|paid (ads?|media|promotion)|\b(in|for|as|into) (your |paid |meta |instagram |facebook )?ads?\b|ad usage|ads? rights|\brun (it|them|my (content|reel|video)) as (an )?ads?|repurpos|reuse (my|the) (content|reel|video)|use (my|the) (content|reel|video) (in|for) (ads|advert)/),
     other_terms: [], summary: "Read with keyword rules",
   };

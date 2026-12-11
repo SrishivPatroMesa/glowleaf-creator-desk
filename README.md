@@ -68,3 +68,12 @@ Live: https://glowleaf-creator-desk-two.vercel.app
 2. **Vercel**: import this repo, root directory `web`, env vars `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
 3. **Resend test mode**: in the dashboard, Timing and email → mode "Send through Resend", from `onboarding@resend.dev`, and "Deliver every email to" your own address.
 4. **Real replies** (later): verify a domain in Resend, enable inbound on a subdomain, point the `email.received` webhook at `https://yzawdjdltyfqfmochsks.supabase.co/functions/v1/desk/inbound`, and set the inbound domain in settings. Until then, use "Reply as creator" in any invitation's thread.
+
+## Real email (Gmail)
+
+Email mode `gmail` sends and receives through a Gmail inbox:
+
+- Outbound mail is queued in `messages` (delivery `queued`). `/api/mail/run` on Vercel claims it via the `desk/outbox` function, sends it over Gmail SMTP and acknowledges it.
+- Every minute (pg_cron `glowleaf-mail`) the same route reads **only Glowleaf mail** from the inbox over IMAP: subjects with `[INV-xxx]`, the private `you+token@` reply address, or replies to our Message-IDs. Other mail is left untouched.
+- Replies are matched by token, then thread headers, then `[INV-xxx]` plus the creator's mailbox (`name+tag@` = `name@`). Duplicates are ignored by Message-ID.
+- Vercel env: `GMAIL_USER`, `GMAIL_APP_PASSWORD` (a Google App password), `DESK_SECRET` (= `app_private.config.cron_secret`).
